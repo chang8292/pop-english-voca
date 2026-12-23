@@ -3,21 +3,21 @@ import {
   INITIAL_WORDS,
   getPrefixSuggestions,
   lookupWordMeanings
-} from './dictionary.js?v=4';
-import { renderMascotSVG, getMascotDialogue } from './mascot.js?v=4';
+} from './dictionary.js?v=5';
+import { renderMascotSVG, getMascotDialogue } from './mascot.js?v=5';
 import {
   fireworks,
   unlockAudioOnGesture,
   speakEnglishWord,
   playSoundEffect
-} from './effects.js?v=4';
+} from './effects.js?v=5';
 
 const STORAGE_KEY = 'pop_english_voca_v1';
 const CLOUD_LINKED_KEY = 'pop_english_voca_cloud_linked_v1';
 const SUPABASE_REST_URL = 'https://okkzybrluxbkygifjjuv.supabase.co/rest/v1/vocab_books';
 const SUPABASE_PUB_KEY = 'sb_publishable_PyyAASBiPrg8nqu32G_sKA_tacjxe8I';
 const SHARED_BOOK_KEY = 'coco-chang8292-family-v1';
-const HOME_TAB_KEY = 'pop_english_voca_home_tab_v1';
+const HOME_PAGE_KEY = 'pop_english_voca_active_page_v1';
 
 const UNIT_EMOJIS = ['🍎', '🐶', '🏫', '🌟', '🚀', '🎨', '⚽', '🎵', '🌈', '🍔', '🧸', '📘'];
 const UNIT_COLORS = ['coral', 'mint', 'sky', 'lavender', 'sunshine'];
@@ -33,7 +33,7 @@ const state = {
   },
   currentView: 'home', // 'home' | 'unit' | 'quiz'
   activeUnitId: null,
-  homeUnitId: null,
+  activePageId: null,
   unitFilter: 'all', // 'all' | 'wrong' | 'mastered'
   hideMeaning: false,
   hideWord: false,
@@ -363,8 +363,113 @@ function switchView(viewName) {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
-// 1. 홈(단원 목록) 렌더링
+// 상위 책갈피 페이지 보장 (기존 단원들은 자동으로 1번 책갈피에 소속)
+function ensureBookmarkPages() {
+  if (!Array.isArray(state.settings.pages) || state.settings.pages.length === 0) {
+    state.settings.pages = [{ id: 'page-1', name: '1권 책갈피', color: 'coral' }];
+  }
+  const pages = state.settings.pages;
+  const pageIds = new Set(pages.map((p) => p.id));
+  const fallbackPageId = pages[0].id;
+
+  state.units.forEach((u) => {
+    if (!u.pageId || !pageIds.has(u.pageId)) {
+      u.pageId = fallbackPageId;
+    }
+  });
+
+  if (!state.activePageId || !pageIds.has(state.activePageId)) {
+    let saved = null;
+    try {
+      saved = localStorage.getItem(HOME_PAGE_KEY);
+    } catch (_) {}
+    state.activePageId = saved && pageIds.has(saved) ? saved : fallbackPageId;
+  }
+  return pages;
+}
+
+function selectBookmarkPage(pageId, direction = 0) {
+  const pages = ensureBookmarkPages();
+  if (!pages.some((p) => p.id === pageId) || pageId === state.activePageId) return;
+  state.activePageId = pageId;
+  try {
+    localStorage.setItem(HOME_PAGE_KEY, pageId);
+  } catch (_) {}
+  renderHomeView();
+  const body = document.querySelector('.bm-notebook-body');
+  if (body) body.classList.add(direction < 0 ? 'flip-prev' : 'flip-next');
+  playSoundEffect('pop', state.settings.sfxEnabled);
+}
+
+function createBookmarkPage() {
+  const pages = ensureBookmarkPages();
+  const nextNum = pages.length + 1;
+  const newPage = {
+    id: uid('page'),
+    name: `${nextNum}권 책갈피`,
+    color: UNIT_COLORS[(nextNum - 1) % UNIT_COLORS.length]
+  };
+  pages.push(newPage);
+  state.activePageId = newPage.id;
+  try {
+    localStorage.setItem(HOME_PAGE_KEY, newPage.id);
+  } catch (_) {}
+  saveState();
+  renderHomeView();
+  playSoundEffect('pop', state.settings.sfxEnabled);
+  showToast(`📑 ${nextNum}번 책갈피 페이지를 만들었어요!`);
+}
+
+function renameBookmarkPage(pageId) {
+  const pages = ensureBookmarkPages();
+  const page = pages.find((p) => p.id === pageId);
+  if (!page) return;
+  const nextName = window.prompt('책갈피 페이지 이름을 입력하세요:', page.name);
+  if (nextName === null) return;
+  const trimmed = nextName.trim();
+  if (!trimmed) return;
+  page.name = trimmed;
+  saveState();
+  renderHomeView();
+  showToast('책갈피 이름을 바꿨어요! ✨');
+}
+
+function deleteBookmarkPage(pageId) {
+  const pages = ensureBookmarkPages();
+  if (pages.length <= 1) {
+    showToast('최소 1개의 책갈피 페이지는 필요해요!');
+    return;
+  }
+  const page = pages.find((p) => p.id === pageId);
+  if (!page) return;
+  const pageUnits = state.units.filter((u) => u.pageId === pageId);
+  const msg =
+    pageUnits.length > 0
+      ? `'${page.name}' 책갈피를 삭제할까요?\n안에 있는 단원 ${pageUnits.length}개는 1번 책갈피로 안전하게 옮겨집니다.`
+      : `'${page.name}' 책갈피를 삭제할까요?`;
+  if (!window.confirm(msg)) return;
+
+  const remaining = pages.filter((p) => p.id !== pageId);
+  const moveTargetId = remaining[0].id;
+  state.units.forEach((u) => {
+    if (u.pageId === pageId) u.pageId = moveTargetId;
+  });
+  state.settings.pages = remaining;
+  state.activePageId = moveTargetId;
+  try {
+    localStorage.setItem(HOME_PAGE_KEY, moveTargetId);
+  } catch (_) {}
+  saveState();
+  renderHomeView();
+  showToast('책갈피를 삭제했어요.');
+}
+
+// 1. 홈(상위 책갈피 페이지 + 단원 세로 나열) 렌더링
 function renderHomeView() {
+  const pages = ensureBookmarkPages();
+  const activePageIdx = pages.findIndex((p) => p.id === state.activePageId);
+  const activePage = pages[activePageIdx] || pages[0];
+
   const totalWrong = state.words.filter((w) => w.wrongCount > 0 && w.streak < 2).length;
   const allQuizLabel = $('btn-all-quiz-label');
   if (totalWrong > 0) {
@@ -373,144 +478,107 @@ function renderHomeView() {
     allQuizLabel.textContent = '전체 랜덤 숏퀴즈';
   }
 
-  const listEl = $('unit-list');
-  if (state.units.length === 0) {
-    listEl.classList.remove('bookmark-layout');
-    listEl.innerHTML = `
-      <div class="empty-state-box">
-        <div style="font-size:2.2rem">📚</div>
-        <p>아직 만들어진 단원이 없어요!<br/>새 단원을 만들고 단어를 추가해 보세요.</p>
-        <button class="btn-3d btn-primary" type="button" id="btn-empty-create-unit">+ 첫 단원 만들기</button>
-      </div>
-    `;
-    $('btn-empty-create-unit')?.addEventListener('click', () => openUnitModal());
-    return;
-  }
+  const pageUnits = state.units.filter((u) => u.pageId === activePage.id);
 
-  // 책갈피: 선택된 단원 한 개만 크게 보여주고, 오른쪽 탭으로 단원 전환
-  if (!state.units.some((u) => u.id === state.homeUnitId)) {
-    let saved = null;
-    try {
-      saved = localStorage.getItem(HOME_TAB_KEY);
-    } catch (_) {}
-    state.homeUnitId = state.units.some((u) => u.id === saved) ? saved : state.units[0].id;
-  }
-
-  const idx = state.units.findIndex((u) => u.id === state.homeUnitId);
-  const unit = state.units[idx];
-  const uWords = state.words.filter((w) => w.unitId === unit.id);
-  const total = uWords.length;
-  const mastered = uWords.filter((w) => w.streak >= 2).length;
-  const confused = uWords.filter((w) => w.wrongCount > 0 && w.streak < 2).length;
-  const pct = total > 0 ? Math.round((mastered / total) * 100) : 0;
-  const previewWords = uWords.slice(0, 8);
-  const uid_ = escapeHtml(unit.id);
-
-  const tabsHtml = state.units
-    .map((u, i) => {
-      const active = u.id === unit.id;
+  const tabsHtml = pages
+    .map((p, i) => {
+      const active = p.id === activePage.id;
+      const uCount = state.units.filter((u) => u.pageId === p.id).length;
       return `
-        <button type="button" class="bm-tab tab-${escapeHtml(u.color || 'coral')} ${active ? 'active' : ''}"
-          data-action="select-tab" data-unit-id="${escapeHtml(u.id)}" title="${escapeHtml(u.name)}" aria-label="${escapeHtml(u.name)}">
-          <span class="bm-tab-num">${escapeHtml(unitTabNumber(u, i))}</span>
-          <span class="bm-tab-emoji">${escapeHtml(u.emoji || '📘')}</span>
+        <button type="button" class="bm-tab tab-${escapeHtml(p.color || UNIT_COLORS[i % UNIT_COLORS.length])} ${active ? 'active' : ''}"
+          data-action="select-page" data-page-id="${escapeHtml(p.id)}" title="${escapeHtml(p.name)}" aria-label="${escapeHtml(p.name)}">
+          <span class="bm-tab-num">${i + 1}</span>
+          <span class="bm-tab-sub">${uCount}개</span>
         </button>
       `;
     })
     .join('');
 
-  const previewHtml =
-    previewWords.length > 0
-      ? `<div class="bm-word-grid">${previewWords
-          .map(
-            (w) => `
-              <button type="button" class="bm-word-chip" data-action="speak" data-word="${escapeHtml(w.word)}">
-                <span class="bm-word-en">${escapeHtml(w.word)}</span>
-                <span class="bm-word-ko">${escapeHtml(w.meaning)}</span>
-              </button>`
-          )
-          .join('')}</div>
-        ${
-          total > previewWords.length
-            ? `<button type="button" class="bm-more" data-action="open-unit" data-unit-id="${uid_}">외 ${
-                total - previewWords.length
-              }개 더 있어요 → 단어 보기</button>`
-            : ''
-        }`
-      : `<div class="bm-empty">
-          <p>아직 단어가 없어요! ✨</p>
-          <button type="button" class="btn-3d btn-mint" data-action="add-word" data-unit-id="${uid_}">➕ 첫 단어 추가</button>
-        </div>`;
+  const unitsHtml =
+    pageUnits.length === 0
+      ? `
+        <div class="empty-state-box">
+          <div style="font-size:2rem">📑</div>
+          <p><b>${escapeHtml(activePage.name)}</b>에 아직 단원이 없어요!<br/>새 단원을 만들어 보세요 ✨</p>
+          <button class="btn-3d btn-primary" type="button" data-action="new-unit-in-page">+ 이 책갈피에 단원 만들기</button>
+        </div>
+      `
+      : pageUnits
+          .map((unit) => {
+            const uWords = state.words.filter((w) => w.unitId === unit.id);
+            const total = uWords.length;
+            const mastered = uWords.filter((w) => w.streak >= 2).length;
+            const confused = uWords.filter((w) => w.wrongCount > 0 && w.streak < 2).length;
+            const pct = total > 0 ? Math.round((mastered / total) * 100) : 0;
+            const uid_ = escapeHtml(unit.id);
 
+            return `
+              <article class="unit-card theme-${escapeHtml(unit.color || 'coral')}" data-unit-id="${uid_}">
+                <div class="unit-card-top">
+                  <div class="unit-title-group" data-action="open-unit" data-unit-id="${uid_}">
+                    <span class="unit-drag-grip" title="꾹 눌러 위아래로 이동" aria-hidden="true">⠿</span>
+                    <div class="unit-emoji-box">${escapeHtml(unit.emoji || '📘')}</div>
+                    <div style="min-width:0">
+                      <h3 class="unit-name">${escapeHtml(unit.name)}</h3>
+                      <p class="unit-stats-line">
+                        <span>단어 ${total}개</span>
+                        <span>⭐ 외움 ${mastered}</span>
+                        ${confused > 0 ? `<span style="color:#D9385A">🔥 복습 ${confused}</span>` : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <div class="unit-top-btns">
+                    <button class="unit-edit-btn" type="button" data-action="edit-unit" data-unit-id="${uid_}" title="단원 수정">✏️</button>
+                    <button class="unit-delete-btn" type="button" data-action="delete-unit" data-unit-id="${uid_}" title="단원 삭제">🗑️</button>
+                  </div>
+                </div>
+
+                <div class="unit-progress-track" aria-label="암기 달성률 ${pct}%">
+                  <div class="unit-progress-fill" style="width:${pct}%"></div>
+                </div>
+
+                <div class="unit-card-actions">
+                  <button class="btn-3d btn-light unit-btn-words" type="button" data-action="open-unit" data-unit-id="${uid_}">
+                    📖 단어 보기
+                  </button>
+                  <button class="btn-3d btn-primary unit-btn-quiz" type="button" data-action="start-quiz" data-unit-id="${uid_}">
+                    🎮 숏퀴즈 시작!
+                  </button>
+                </div>
+              </article>
+            `;
+          })
+          .join('');
+
+  const listEl = $('unit-list');
   listEl.classList.add('bookmark-layout');
   listEl.innerHTML = `
-    <article class="unit-card bm-page theme-${escapeHtml(unit.color || 'coral')}" data-unit-id="${uid_}">
-      <div class="unit-card-top">
-        <div class="unit-title-group" data-action="open-unit" data-unit-id="${uid_}">
-          <div class="unit-emoji-box">${escapeHtml(unit.emoji || '📘')}</div>
-          <div style="min-width:0">
-            <h3 class="unit-name">${escapeHtml(unit.name)}</h3>
-            <p class="unit-stats-line">
-              <span>단어 ${total}개</span>
-              <span>⭐ 외움 ${mastered}</span>
-              ${confused > 0 ? `<span style="color:#D9385A">🔥 복습 ${confused}</span>` : ''}
-            </p>
-          </div>
+    <div class="bm-notebook-body">
+      <div class="bm-page-header">
+        <div class="bm-page-title-wrap">
+          <span class="bm-page-badge">${activePageIdx + 1}</span>
+          <span class="bm-page-name">${escapeHtml(activePage.name)}</span>
+          <span class="bm-page-count">(${pageUnits.length}단원)</span>
         </div>
-        <button class="unit-edit-btn" type="button" data-action="edit-unit" data-unit-id="${uid_}" title="단원 수정">✏️</button>
+        <div class="bm-page-actions">
+          <button type="button" class="bm-mini-btn" data-action="rename-page" data-page-id="${escapeHtml(activePage.id)}">✏️ 이름</button>
+          ${
+            pages.length > 1
+              ? `<button type="button" class="bm-mini-btn danger" data-action="delete-page" data-page-id="${escapeHtml(activePage.id)}" title="책갈피 삭제">🗑️</button>`
+              : ''
+          }
+        </div>
       </div>
-
-      <div class="unit-progress-track" aria-label="암기 달성률 ${pct}%">
-        <div class="unit-progress-fill" style="width:${pct}%"></div>
+      ${pageUnits.length > 1 ? '<p class="bm-drag-hint">↕️ 단원을 꾹 누르고 있으면 위·아래로 옮길 수 있어요!</p>' : ''}
+      <div class="bm-units-column">
+        ${unitsHtml}
       </div>
-
-      <div class="unit-card-actions">
-        <button class="btn-3d btn-light unit-btn-words" type="button" data-action="open-unit" data-unit-id="${uid_}">📖 단어 보기</button>
-        <button class="btn-3d btn-primary unit-btn-quiz" type="button" data-action="start-quiz" data-unit-id="${uid_}">🎮 숏퀴즈 시작!</button>
-      </div>
-
-      <div class="bm-preview">
-        <div class="bm-preview-title">📝 이 단원 단어 <small>(누르면 발음)</small></div>
-        ${previewHtml}
-      </div>
-
-      <div class="bm-pager">
-        <button type="button" class="bm-pager-btn" data-action="prev-tab" ${idx === 0 ? 'disabled' : ''} aria-label="이전 단원">◀</button>
-        <span>${idx + 1} / ${state.units.length}</span>
-        <button type="button" class="bm-pager-btn" data-action="next-tab" ${
-          idx === state.units.length - 1 ? 'disabled' : ''
-        } aria-label="다음 단원">▶</button>
-      </div>
-    </article>
-    <nav class="bm-tabs" aria-label="단원 책갈피">
+    </div>
+    <nav class="bm-tabs" aria-label="책갈피 페이지">
       ${tabsHtml}
-      <button type="button" class="bm-tab bm-tab-add" data-action="new-unit" title="새 단원 만들기" aria-label="새 단원 만들기">＋</button>
+      <button type="button" class="bm-tab bm-tab-add" data-action="new-page" title="새 책갈피 페이지 추가" aria-label="새 책갈피 페이지 추가">＋</button>
     </nav>
   `;
-}
-
-function unitTabNumber(unit, index) {
-  const m = String(unit.name || '').match(/^\s*(\d+)/);
-  return m ? m[1] : String(index + 1);
-}
-
-function selectHomeTab(unitId, direction = 0) {
-  if (!unitId || unitId === state.homeUnitId) return;
-  state.homeUnitId = unitId;
-  state.activeUnitId = unitId;
-  try {
-    localStorage.setItem(HOME_TAB_KEY, unitId);
-  } catch (_) {}
-  renderHomeView();
-  const page = document.querySelector('.bm-page');
-  if (page) page.classList.add(direction < 0 ? 'flip-prev' : 'flip-next');
-  playSoundEffect('pop', state.settings.sfxEnabled);
-}
-
-function stepHomeTab(delta) {
-  const idx = state.units.findIndex((u) => u.id === state.homeUnitId);
-  const next = state.units[idx + delta];
-  if (next) selectHomeTab(next.id, delta);
 }
 
 // 2. 단원별 단어 분리 보기 렌더링
@@ -831,7 +899,20 @@ function handleSaveWord() {
 }
 
 // 4. 단원 생성 & 수정 모달
+function populatePageSelect(selectedPageId) {
+  const pages = ensureBookmarkPages();
+  const sel = $('unit-page-select');
+  if (!sel) return;
+  sel.innerHTML = pages
+    .map(
+      (p, i) =>
+        `<option value="${escapeHtml(p.id)}" ${p.id === selectedPageId ? 'selected' : ''}>${i + 1}번 · ${escapeHtml(p.name)}</option>`
+    )
+    .join('');
+}
+
 function openUnitModal(editUnitId = null) {
+  ensureBookmarkPages();
   state.unitModal.editingUnitId = editUnitId;
   const delBtn = $('btn-delete-unit');
 
@@ -840,6 +921,7 @@ function openUnitModal(editUnitId = null) {
     if (!unit) return;
     $('modal-unit-title').textContent = '✏️ 단원 수정하기';
     $('input-unit-name').value = unit.name;
+    populatePageSelect(unit.pageId || state.activePageId);
     state.unitModal.emoji = unit.emoji || '🍎';
     state.unitModal.color = unit.color || 'coral';
     delBtn.classList.remove('hidden');
@@ -847,6 +929,7 @@ function openUnitModal(editUnitId = null) {
     $('modal-unit-title').textContent = '📚 새 단원 만들기';
     const nextNum = state.units.length + 1;
     $('input-unit-name').value = `${nextNum}단원 · `;
+    populatePageSelect(state.activePageId);
     state.unitModal.emoji = UNIT_EMOJIS[nextNum % UNIT_EMOJIS.length];
     state.unitModal.color = UNIT_COLORS[nextNum % UNIT_COLORS.length];
     delBtn.classList.add('hidden');
@@ -885,13 +968,17 @@ function handleSaveUnit() {
     return;
   }
 
+  const selectedPageId = $('unit-page-select')?.value || state.activePageId || 'page-1';
+
   if (state.unitModal.editingUnitId) {
     const unit = state.units.find((u) => u.id === state.unitModal.editingUnitId);
     if (unit) {
       unit.name = name;
       unit.emoji = state.unitModal.emoji;
       unit.color = state.unitModal.color;
+      unit.pageId = selectedPageId;
     }
+    state.activePageId = selectedPageId;
     saveState();
     showToast('단원 정보를 수정했어요! ✨');
   } else {
@@ -900,12 +987,13 @@ function handleSaveUnit() {
       name,
       emoji: state.unitModal.emoji,
       color: state.unitModal.color,
+      pageId: selectedPageId,
       createdAt: Date.now()
     };
     state.units.push(newUnit);
-    state.homeUnitId = newUnit.id;
+    state.activePageId = selectedPageId;
     try {
-      localStorage.setItem(HOME_TAB_KEY, newUnit.id);
+      localStorage.setItem(HOME_PAGE_KEY, selectedPageId);
     } catch (_) {}
     saveState();
     showToast(`'${name}' 단원이 만들어졌어요! 🎉`);
@@ -921,13 +1009,13 @@ function handleSaveUnit() {
   else if (state.currentView === 'unit') renderUnitView();
 }
 
-function handleDeleteUnit() {
-  const id = state.unitModal.editingUnitId;
+function deleteUnitById(id) {
   if (!id) return;
   const unit = state.units.find((u) => u.id === id);
+  if (!unit) return;
   const count = state.words.filter((w) => w.unitId === id).length;
   const ok = window.confirm(
-    `'${unit?.name || '이 단원'}'을(를) 삭제할까요?\n안의 단어 ${count}개도 함께 삭제됩니다.`
+    `'${unit.name}' 단원을 삭제할까요?\n안의 단어 ${count}개도 함께 삭제됩니다.`
   );
   if (!ok) return;
 
@@ -936,7 +1024,15 @@ function handleDeleteUnit() {
   saveState();
   $('modal-unit').classList.add('hidden');
   showToast('단원을 삭제했어요.');
-  switchView('home');
+  if (state.currentView === 'unit' && state.activeUnitId === id) {
+    switchView('home');
+  } else if (state.currentView === 'home') {
+    renderHomeView();
+  }
+}
+
+function handleDeleteUnit() {
+  deleteUnitById(state.unitModal.editingUnitId);
 }
 
 // 5. 반복 숏퀴즈 엔진 (틀린 문제 반복 출제 + 다른 단원 랜덤 단어 혼합 + 음성 & 폭죽)
@@ -1549,68 +1645,231 @@ function bindEvents() {
   });
 
   // 홈 화면 버튼
-  $('btn-quick-add-word').addEventListener('click', () => openWordModal(null, state.homeUnitId));
+  $('btn-quick-add-word').addEventListener('click', () => {
+    const firstOnPage = state.units.find((u) => u.pageId === state.activePageId);
+    openWordModal(null, firstOnPage?.id || state.units[0]?.id || null);
+  });
   $('btn-all-quiz').addEventListener('click', () => startShortQuiz('all', false));
   $('btn-new-unit').addEventListener('click', () => openUnitModal(null));
 
+  let suppressUnitClickUntil = 0;
+
   $('unit-list').addEventListener('click', (e) => {
+    if (Date.now() < suppressUnitClickUntil) return;
     const target = e.target.closest('[data-action]');
     if (!target) return;
     const action = target.dataset.action;
     const unitId = target.dataset.unitId;
+    const pageId = target.dataset.pageId;
     if (action === 'open-unit') {
       state.activeUnitId = unitId;
       state.unitFilter = 'all';
       switchView('unit');
     } else if (action === 'edit-unit') {
       openUnitModal(unitId);
+    } else if (action === 'delete-unit') {
+      deleteUnitById(unitId);
     } else if (action === 'start-quiz') {
       startShortQuiz(unitId, false);
-    } else if (action === 'select-tab') {
-      const from = state.units.findIndex((u) => u.id === state.homeUnitId);
-      const to = state.units.findIndex((u) => u.id === unitId);
-      selectHomeTab(unitId, to - from);
-    } else if (action === 'prev-tab') {
-      stepHomeTab(-1);
-    } else if (action === 'next-tab') {
-      stepHomeTab(1);
-    } else if (action === 'new-unit') {
+    } else if (action === 'select-page') {
+      const pages = ensureBookmarkPages();
+      const from = pages.findIndex((p) => p.id === state.activePageId);
+      const to = pages.findIndex((p) => p.id === pageId);
+      selectBookmarkPage(pageId, to - from);
+    } else if (action === 'new-page') {
+      createBookmarkPage();
+    } else if (action === 'rename-page') {
+      renameBookmarkPage(pageId);
+    } else if (action === 'delete-page') {
+      deleteBookmarkPage(pageId);
+    } else if (action === 'new-unit-in-page') {
       openUnitModal(null);
-    } else if (action === 'add-word') {
-      openWordModal(null, unitId);
-    } else if (action === 'speak') {
-      speakEnglishWord(target.dataset.word, { slow: state.settings.slowTts });
     }
   });
 
-  // 책장 넘기듯 좌우 스와이프로 단원 전환
-  let swipeX = null;
-  let swipeY = null;
-  $('unit-list').addEventListener(
-    'touchstart',
+  // 단원 카드 꾹 누르기(롱프레스) → 들려서 위·아래로 순서 이동
+  let dragState = null;
+
+  const cancelPendingHold = () => {
+    if (dragState && dragState.timer) {
+      clearTimeout(dragState.timer);
+      dragState.timer = null;
+    }
+  };
+
+  const applyReorderedUnits = (colEl, draggedUnitId) => {
+    const newPageOrderIds = [];
+    for (const child of colEl.children) {
+      if (child.classList.contains('unit-drop-placeholder')) {
+        newPageOrderIds.push(draggedUnitId);
+      } else if (child.classList.contains('unit-card') && !child.classList.contains('is-lifted')) {
+        newPageOrderIds.push(child.dataset.unitId);
+      }
+    }
+    const pageId = state.activePageId;
+    const oldPageOrderIds = state.units.filter((u) => u.pageId === pageId).map((u) => u.id);
+    if (
+      newPageOrderIds.length === oldPageOrderIds.length &&
+      newPageOrderIds.some((id, i) => id !== oldPageOrderIds[i])
+    ) {
+      const unitMap = new Map(state.units.map((u) => [u.id, u]));
+      const reorderedPageUnits = newPageOrderIds.map((id) => unitMap.get(id)).filter(Boolean);
+      let cursor = 0;
+      state.units = state.units.map((u) =>
+        u.pageId === pageId ? reorderedPageUnits[cursor++] : u
+      );
+      saveState();
+      showToast('단원 순서를 옮겼어요! ↕️');
+    }
+  };
+
+  const finishDrag = (commit) => {
+    if (!dragState) return;
+    cancelPendingHold();
+    const ds = dragState;
+    dragState = null;
+    document.body.classList.remove('dragging-unit');
+
+    if (ds.active) {
+      suppressUnitClickUntil = Date.now() + 320;
+      if (commit) {
+        applyReorderedUnits(ds.colEl, ds.unitId);
+      }
+      ds.card.classList.remove('is-lifted');
+      ds.card.style.position = '';
+      ds.card.style.left = '';
+      ds.card.style.top = '';
+      ds.card.style.width = '';
+      ds.card.style.zIndex = '';
+      ds.placeholder?.remove();
+      renderHomeView();
+    }
+  };
+
+  $('unit-list').addEventListener('pointerdown', (e) => {
+    if (e.button && e.button !== 0) return;
+    // 버튼 클릭(수정/삭제/단어보기/숏퀴즈)은 일반 클릭으로 유지
+    if (e.target.closest('button')) return;
+    const card = e.target.closest('.unit-card');
+    const colEl = e.target.closest('.bm-units-column');
+    if (!card || !colEl) return;
+    if (colEl.querySelectorAll('.unit-card').length < 2) return;
+
+    const unitId = card.dataset.unitId;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const pointerId = e.pointerId;
+
+    dragState = {
+      card,
+      colEl,
+      unitId,
+      pointerId,
+      startX,
+      startY,
+      lastY: startY,
+      offsetY: 0,
+      placeholder: null,
+      active: false,
+      timer: null
+    };
+
+    dragState.timer = setTimeout(() => {
+      if (!dragState || dragState.card !== card) return;
+      const rect = card.getBoundingClientRect();
+      const ph = document.createElement('div');
+      ph.className = 'unit-drop-placeholder';
+      ph.style.height = `${rect.height}px`;
+      colEl.insertBefore(ph, card);
+
+      card.style.position = 'fixed';
+      card.style.left = `${rect.left}px`;
+      card.style.top = `${rect.top}px`;
+      card.style.width = `${rect.width}px`;
+      card.style.zIndex = '900';
+      card.classList.add('is-lifted');
+
+      dragState.active = true;
+      dragState.placeholder = ph;
+      dragState.offsetY = dragState.lastY - rect.top;
+      document.body.classList.add('dragging-unit');
+
+      try {
+        navigator.vibrate?.(25);
+      } catch (_) {}
+      playSoundEffect('pop', state.settings.sfxEnabled);
+    }, 320);
+  });
+
+  window.addEventListener(
+    'pointermove',
     (e) => {
-      if (e.target.closest('.bm-tabs')) {
-        swipeX = null;
+      if (!dragState || e.pointerId !== dragState.pointerId) return;
+      dragState.lastY = e.clientY;
+
+      if (!dragState.active) {
+        // 꾹 누르기 전에 손가락을 움직이면 일반 스크롤로 간주하고 취소
+        if (
+          Math.abs(e.clientX - dragState.startX) > 10 ||
+          Math.abs(e.clientY - dragState.startY) > 10
+        ) {
+          finishDrag(false);
+        }
         return;
       }
-      swipeX = e.touches[0].clientX;
-      swipeY = e.touches[0].clientY;
+
+      const newTop = e.clientY - dragState.offsetY;
+      dragState.card.style.top = `${newTop}px`;
+
+      // 화면 위/아래 가장자리 접근 시 자동 스크롤
+      if (e.clientY < 72) {
+        window.scrollBy(0, -10);
+      } else if (e.clientY > window.innerHeight - 72) {
+        window.scrollBy(0, 10);
+      }
+
+      // 들린 카드의 중심 Y 위치를 기준으로 다른 단원 카드들과 자리 교환
+      const draggedRect = dragState.card.getBoundingClientRect();
+      const centerY = draggedRect.top + draggedRect.height / 2;
+      const siblings = [...dragState.colEl.querySelectorAll('.unit-card:not(.is-lifted)')];
+
+      for (const sib of siblings) {
+        const sRect = sib.getBoundingClientRect();
+        const sMid = sRect.top + sRect.height / 2;
+        if (centerY < sMid) {
+          if (dragState.placeholder.nextElementSibling !== sib) {
+            dragState.colEl.insertBefore(dragState.placeholder, sib);
+          }
+          return;
+        }
+      }
+      dragState.colEl.appendChild(dragState.placeholder);
     },
     { passive: true }
   );
-  $('unit-list').addEventListener(
-    'touchend',
+
+  // 모바일 터치 드래그 중 페이지 스크롤 방지
+  window.addEventListener(
+    'touchmove',
     (e) => {
-      if (swipeX === null) return;
-      const dx = e.changedTouches[0].clientX - swipeX;
-      const dy = e.changedTouches[0].clientY - swipeY;
-      swipeX = null;
-      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-        stepHomeTab(dx < 0 ? 1 : -1);
+      if (dragState && dragState.active) {
+        e.preventDefault();
       }
     },
-    { passive: true }
+    { passive: false }
   );
+
+  window.addEventListener('pointerup', (e) => {
+    if (dragState && e.pointerId === dragState.pointerId) {
+      finishDrag(true);
+    }
+  });
+
+  window.addEventListener('pointercancel', (e) => {
+    if (dragState && e.pointerId === dragState.pointerId) {
+      finishDrag(false);
+    }
+  });
 
   // 단원 상세 화면 이벤트
   $('unit-filter-tabs').addEventListener('click', (e) => {

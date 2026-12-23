@@ -1,15 +1,15 @@
-﻿const CACHE_NAME = 'pop-english-voca-v5';
+﻿const CACHE_NAME = 'pop-english-voca-v6';
 const APP_ASSETS = [
   './',
   './index.html',
   './manifest.json',
   './icon.svg',
   './qr.svg',
-  './css/style.css?v=4',
-  './js/dictionary.js?v=4',
-  './js/mascot.js?v=4',
-  './js/effects.js?v=4',
-  './js/app.js?v=4'
+  './css/style.css?v=5',
+  './js/dictionary.js?v=5',
+  './js/mascot.js?v=5',
+  './js/effects.js?v=5',
+  './js/app.js?v=5'
 ];
 
 self.addEventListener('install', (event) => {

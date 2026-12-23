@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Jua&family=Nunito:wght@700;800;900&family=Noto+Sans+KR:wght@500;700;900&display=swap" rel="stylesheet" />
 
-  <link rel="stylesheet" href="./css/style.css?v=4" />
+  <link rel="stylesheet" href="./css/style.css?v=5" />
 </head>
 <body>
   <!-- 폭죽 & 파티클 캔버스 오버레이 -->
@@ -284,6 +284,9 @@
         <button id="btn-close-unit-modal" class="circle-btn" type="button" aria-label="닫기">✕</button>
       </div>
       <div class="modal-body">
+        <label class="field-label" for="unit-page-select">어느 책갈피 페이지에 넣을까요?</label>
+        <select id="unit-page-select" class="field-select"></select>
+
         <label class="field-label" for="input-unit-name">단원 이름</label>
         <input
           id="input-unit-name"
@@ -374,6 +377,6 @@
   <!-- 토스트 알림 -->
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <script type="module" src="./js/app.js?v=4"></script>
+  <script type="module" src="./js/app.js?v=5"></script>
 </body>
 </html>
