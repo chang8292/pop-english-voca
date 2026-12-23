@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="referrer" content="no-referrer" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#FF7A59" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="팡팡영단어" />
+  <title>코코의 팡팡 영어단어장</title>
+
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+
+  <!-- 어린이도 알파벳(I, l, a, g)을 헷갈리지 않는 둥근 영문 폰트 & 귀여운 한글 폰트 -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Jua&family=Nunito:wght@700;800;900&family=Noto+Sans+KR:wght@500;700;900&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="./css/style.css?v=2" />
+</head>
+<body>
+  <!-- 폭죽 & 파티클 캔버스 오버레이 -->
+  <canvas id="fx-canvas" aria-hidden="true"></canvas>
+
+  <div id="app-shell" class="app-shell">
+    <!-- 상단 헤더 -->
+    <header class="top-bar">
+      <button id="btn-nav-back" class="icon-pill hidden" type="button" aria-label="뒤로 가기">
+        ← 뒤로
+      </button>
+      <div id="brand-title" class="brand-title">
+        <span class="brand-badge">POP!</span>
+        <span>코코 팡팡 영단어</span>
+      </div>
+      <div class="top-actions">
+        <button id="btn-drive-sync" class="drive-sync-pill hidden" type="button" title="클릭하여 구글 드라이브 최신 단어장 불러오기">
+          ☁️ 드라이브 연동
+        </button>
+        <button id="btn-sfx-toggle" class="circle-btn" type="button" title="효과음 켜기/끄기" aria-label="효과음 전환">
+          🔊
+        </button>
+        <button id="btn-open-settings" class="circle-btn" type="button" title="설정 및 스마트폰 안내" aria-label="설정 열기">
+          ⚙️
+        </button>
+      </div>
+    </header>
+
+    <!-- 귀여운 마스코트 코코 & 말풍선 영역 -->
+    <section id="mascot-stage" class="mascot-stage" aria-live="polite">
+      <button id="mascot-avatar" class="mascot-avatar" type="button" aria-label="마스코트 코코 터치하기">
+        <!-- SVG injected by mascot.js -->
+      </button>
+      <div id="speech-bubble" class="speech-bubble">
+        <p id="speech-text">안녕! 나는 영어 단짝 코코야! 오늘 어떤 단어를 외워 볼까?</p>
+      </div>
+    </section>
+
+    <!-- 메인 화면 컨테이너 -->
+    <main id="main-content" class="main-content">
+      <!-- 1. 홈 (단원 목록) 화면 -->
+      <section id="view-home" class="view active">
+        <div class="hero-actions">
+          <button id="btn-quick-add-word" class="btn-3d btn-primary" type="button">
+            <span class="btn-icon">✨</span>
+            <span>단어 뜻 골라 추가</span>
+          </button>
+          <button id="btn-all-quiz" class="btn-3d btn-purple" type="button">
+            <span class="btn-icon">🎲</span>
+            <span id="btn-all-quiz-label">전체 랜덤 숏퀴즈</span>
+          </button>
+        </div>
+
+        <div class="section-header">
+          <h2 class="section-title">📚 단원별 단어장</h2>
+          <button id="btn-new-unit" class="pill-action-btn" type="button">+ 새 단원 만들기</button>
+        </div>
+
+        <div id="unit-list" class="unit-list">
+          <!-- 단원 카드 렌더링 -->
+        </div>
+      </section>
+
+      <!-- 2. 단원 상세 (단원별 단어 분리 보기) 화면 -->
+      <section id="view-unit" class="view hidden">
+        <div id="unit-hero-card" class="unit-hero-card">
+          <!-- 단원 헤더 및 숏퀴즈 시작 버튼 -->
+        </div>
+
+        <div class="study-toolbar">
+          <div id="unit-filter-tabs" class="filter-tabs">
+            <button data-filter="all" class="filter-tab active" type="button">전체</button>
+            <button data-filter="wrong" class="filter-tab" type="button">🔥 헷갈림</button>
+            <button data-filter="mastered" class="filter-tab" type="button">⭐ 외움</button>
+          </div>
+          <div class="blind-toggles">
+            <button id="btn-hide-meaning" class="mini-toggle" type="button">뜻 가리기</button>
+            <button id="btn-hide-word" class="mini-toggle" type="button">영어 가리기</button>
+          </div>
+        </div>
+
+        <div id="word-list" class="word-list">
+          <!-- 해당 단원의 단어 목록 -->
+        </div>
+      </section>
+
+      <!-- 3. 반복 숏퀴즈 화면 -->
+      <section id="view-quiz" class="view hidden">
+        <div class="quiz-statusbar">
+          <span id="quiz-round-badge" class="quiz-badge round-badge">1회차</span>
+          <div class="quiz-progress-wrap">
+            <div class="quiz-progress-track">
+              <div id="quiz-progress-fill" class="quiz-progress-fill"></div>
+            </div>
+            <span id="quiz-progress-text" class="quiz-progress-text">1 / 6</span>
+          </div>
+          <span id="quiz-streak-badge" class="quiz-badge streak-badge">🔥 0</span>
+        </div>
+
+        <!-- 문제 풀이 카드 -->
+        <div id="quiz-play-box" class="quiz-card">
+          <div class="quiz-card-tags">
+            <span id="quiz-source-tag" class="source-tag">🍎 1단원</span>
+            <span id="quiz-pos-tag" class="pos-tag">명사</span>
+          </div>
+
+          <div class="quiz-meaning-wrap">
+            <p class="quiz-prompt-caption">뜻을 보고 영어 스펠링을 적어보세요!</p>
+            <h1 id="quiz-korean-meaning" class="quiz-korean-meaning">사과</h1>
+          </div>
+
+          <!-- 글자 수 슬롯 가이드 & 첫 글자 힌트 -->
+          <div class="quiz-letter-guide-row">
+            <div id="quiz-letter-slots" class="quiz-letter-slots" aria-hidden="true"></div>
+            <button id="btn-quiz-hint" class="hint-chip" type="button">💡 첫 글자 힌트</button>
+          </div>
+
+          <!-- 스펠링 입력 폼 -->
+          <form id="quiz-answer-form" class="quiz-answer-form" autocomplete="off">
+            <input
+              id="quiz-input"
+              class="quiz-input"
+              type="text"
+              inputmode="latin"
+              lang="en"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+              enterkeyhint="done"
+              placeholder="영어 스펠링 입력"
+              aria-label="영어 단어 스펠링 입력"
+            />
+            <button id="btn-quiz-submit" class="btn-3d btn-submit" type="submit">
+              확인! 🚀
+            </button>
+          </form>
+
+          <!-- 정답/오답 결과 & 음성 재생 피드백 박스 -->
+          <div id="quiz-feedback-box" class="quiz-feedback-box hidden">
+            <div class="feedback-top-row">
+              <span id="feedback-status-pill" class="feedback-status-pill">⭕ 정답!</span>
+              <button id="btn-feedback-speak" class="speak-pill-btn" type="button">
+                🔊 발음 다시 듣기
+              </button>
+            </div>
+            <div id="feedback-word-letters" class="feedback-word-letters"></div>
+            <p id="feedback-user-typed" class="feedback-user-typed"></p>
+            <div class="feedback-next-row">
+              <div class="auto-next-bar">
+                <div id="auto-next-fill" class="auto-next-fill"></div>
+              </div>
+              <button id="btn-quiz-next" class="btn-3d btn-next" type="button">
+                다음 문제 ▶
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 숏퀴즈 라운드 결과 & 틀린 문제 반복 재시험 카드 -->
+        <div id="quiz-result-box" class="quiz-result-box hidden">
+          <div class="result-score-header">
+            <div id="result-trophy" class="result-trophy">🏆</div>
+            <h2 id="result-title" class="result-title">6문제 중 5문제 정답!</h2>
+            <p id="result-subtitle" class="result-subtitle">틀린 단어를 다시 시험 쳐서 완벽하게 외워봐요!</p>
+          </div>
+
+          <div class="result-actions">
+            <button id="btn-retry-quiz" class="btn-3d btn-primary btn-large" type="button">
+              🔄 다시 시험 치기! (틀린 문제 집중 반복)
+            </button>
+            <button id="btn-finish-to-unit" class="btn-3d btn-light" type="button">
+              📚 단어장으로 돌아가기
+            </button>
+          </div>
+
+          <div class="result-review-section">
+            <h3 class="review-heading">📝 이번 시험 단어 확인 (눌러서 발음 듣기)</h3>
+            <div id="result-review-list" class="result-review-list"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 모달 1: 단어 입력하고 뜻 골라서 추가 / 수정 시트 -->
+  <div id="modal-word" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-word-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 id="modal-word-title" class="modal-title">✨ 단어 뜻 골라 추가하기</h2>
+        <button id="btn-close-word-modal" class="circle-btn" type="button" aria-label="닫기">✕</button>
+      </div>
+
+      <div class="modal-body">
+        <!-- 단원 선택 -->
+        <label class="field-label" for="word-unit-select">어느 단원에 넣을까요?</label>
+        <div class="unit-select-row">
+          <select id="word-unit-select" class="field-select"></select>
+          <button id="btn-inline-new-unit" class="mini-pill-btn" type="button">+ 새 단원</button>
+        </div>
+
+        <!-- 영단어 입력 + 발음/뜻 조회 -->
+        <label class="field-label" for="input-english-word">영어 단어 입력</label>
+        <div class="word-search-row">
+          <input
+            id="input-english-word"
+            class="field-input english-input"
+            type="text"
+            inputmode="latin"
+            lang="en"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="none"
+            spellcheck="false"
+            placeholder="예: spring, watch, apple"
+          />
+          <button id="btn-preview-speak" class="circle-btn speak-circle" type="button" title="발음 들어보기">
+            🔊
+          </button>
+          <button id="btn-lookup-meaning" class="btn-3d btn-search" type="button">
+            뜻 찾기 🔍
+          </button>
+        </div>
+
+        <!-- 자동완성 추천 칩 -->
+        <div id="prefix-suggestions" class="prefix-suggestions hidden"></div>
+
+        <!-- 오타 교정 추천 배너 -->
+        <div id="did-you-mean-box" class="did-you-mean-box hidden"></div>
+
+        <!-- 뜻 고르기 영역 -->
+        <div class="meaning-picker-section">
+          <div class="meaning-picker-header">
+            <span class="field-label no-margin">어떤 뜻으로 외울지 골라보세요! (여러 개 선택 가능)</span>
+          </div>
+          <div id="meaning-candidates" class="meaning-candidates">
+            <p class="meaning-placeholder">위에서 영단어를 입력하면 선택할 수 있는 뜻들이 짠! 나타나요 ✨</p>
+          </div>
+        </div>
+
+        <!-- 최종 저장될 한국어 뜻 (직접 입력/수정 가능) -->
+        <label class="field-label" for="input-korean-meaning">저장할 한국어 뜻 (직접 적거나 수정해도 돼요)</label>
+        <input
+          id="input-korean-meaning"
+          class="field-input"
+          type="text"
+          placeholder="뜻 칩을 누르거나 직접 입력하세요 (예: 봄)"
+        />
+
+        <button id="btn-save-word" class="btn-3d btn-primary btn-large full-width" type="button">
+          ✨ 단어장에 추가하기!
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 모달 2: 새 단원 만들기 / 단원 수정 -->
+  <div id="modal-unit" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-unit-title">
+    <div class="modal-sheet modal-compact">
+      <div class="modal-header">
+        <h2 id="modal-unit-title" class="modal-title">📚 새 단원 만들기</h2>
+        <button id="btn-close-unit-modal" class="circle-btn" type="button" aria-label="닫기">✕</button>
+      </div>
+      <div class="modal-body">
+        <label class="field-label" for="input-unit-name">단원 이름</label>
+        <input
+          id="input-unit-name"
+          class="field-input"
+          type="text"
+          maxlength="32"
+          placeholder="예: 4단원 · 우리 가족, 5월 받아쓰기"
+        />
+
+        <label class="field-label">귀여운 아이콘 선택</label>
+        <div id="unit-emoji-picker" class="emoji-picker"></div>
+
+        <label class="field-label">단원 카드 색상</label>
+        <div id="unit-color-picker" class="color-picker"></div>
+
+        <div class="modal-footer-btns">
+          <button id="btn-delete-unit" class="btn-3d btn-danger hidden" type="button">삭제</button>
+          <button id="btn-save-unit" class="btn-3d btn-primary full-width" type="button">저장하기 ✨</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 모달 3: 퀴즈 설정 & 단어장 백업/스마트폰 사용 안내 -->
+  <div id="modal-settings" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-settings-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 id="modal-settings-title" class="modal-title">⚙️ 숏퀴즈 설정 & 스마트폰 안내</h2>
+        <button id="btn-close-settings-modal" class="circle-btn" type="button" aria-label="닫기">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="setting-row">
+          <div>
+            <strong class="setting-title">🎯 한 번에 푸는 숏퀴즈 문제 수</strong>
+            <p class="setting-desc">짧게 여러 번 시험 칠수록 기억에 오래 남아요!</p>
+          </div>
+          <div id="setting-quiz-size" class="segmented-control">
+            <button data-size="5" class="seg-btn" type="button">5문제</button>
+            <button data-size="6" class="seg-btn active" type="button">6문제</button>
+            <button data-size="8" class="seg-btn" type="button">8문제</button>
+            <button data-size="10" class="seg-btn" type="button">10문제</button>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-flex">
+            <div>
+              <strong class="setting-title">🌟 다른 단원 단어 랜덤 섞기</strong>
+              <p class="setting-desc">시험 칠 때 다른 단원 단어가 깜짝 등장해요!</p>
+            </div>
+            <button id="btn-toggle-cross-unit" class="switch-pill on" type="button">켜짐 ON</button>
+          </div>
+        </div>
+
+        <div class="setting-row">
+          <div class="setting-flex">
+            <div>
+              <strong class="setting-title">🐢 영어 발음 천천히 읽어주기</strong>
+              <p class="setting-desc">스펠링 소리를 더 또렷하고 천천히 들려줘요</p>
+            </div>
+            <button id="btn-toggle-slow-tts" class="switch-pill" type="button">보통 속도</button>
+          </div>
+        </div>
+
+        <div class="setting-card-guide" style="text-align:center">
+          <strong>📱 스마트폰 카메라로 찍어서 바로 열기</strong>
+          <div style="margin:10px auto 8px; width:148px; height:148px; background:#FFF; padding:8px; border-radius:16px; border:2px solid #FFD199; display:flex; align-items:center; justify-content:center;">
+            <img src="./qr.svg" alt="스마트폰 접속 QR코드" style="width:100%; height:100%; display:block;" />
+          </div>
+          <p>스마트폰 카메라로 위 QR코드를 비춘 뒤 열어서 메뉴의 <b>[홈 화면에 추가]</b>를 누르면 진짜 앱 아이콘이 생겨요!</p>
+        </div>
+
+        <div class="setting-row">
+          <strong class="setting-title">💾 단어장 백업 · 다른 기기로 옮기기</strong>
+          <p class="setting-desc">PC에서 만든 단어장을 파일로 저장해 스마트폰에서 불러올 수 있어요.</p>
+          <div class="backup-btn-row">
+            <button id="btn-export-data" class="btn-3d btn-light" type="button">📤 파일로 내보내기</button>
+            <label class="btn-3d btn-light file-label">
+              📥 파일 불러오기
+              <input id="input-import-data" type="file" accept=".json,application/json" hidden />
+            </label>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 토스트 알림 -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./js/app.js?v=2"></script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+{
+  "name": "코코의 팡팡 영어단어장",
+  "short_name": "팡팡영단어",
+  "description": "뜻 골라 담고 폭죽 숏퀴즈로 신나게 외우는 스마트폰 영어 단어장",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#FFF9F0",
+  "theme_color": "#FF7A59",
+  "lang": "ko",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
