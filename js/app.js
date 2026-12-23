@@ -3,20 +3,21 @@ import {
   INITIAL_WORDS,
   getPrefixSuggestions,
   lookupWordMeanings
-} from './dictionary.js?v=3';
-import { renderMascotSVG, getMascotDialogue } from './mascot.js?v=3';
+} from './dictionary.js?v=4';
+import { renderMascotSVG, getMascotDialogue } from './mascot.js?v=4';
 import {
   fireworks,
   unlockAudioOnGesture,
   speakEnglishWord,
   playSoundEffect
-} from './effects.js?v=3';
+} from './effects.js?v=4';
 
 const STORAGE_KEY = 'pop_english_voca_v1';
 const CLOUD_LINKED_KEY = 'pop_english_voca_cloud_linked_v1';
 const SUPABASE_REST_URL = 'https://okkzybrluxbkygifjjuv.supabase.co/rest/v1/vocab_books';
 const SUPABASE_PUB_KEY = 'sb_publishable_PyyAASBiPrg8nqu32G_sKA_tacjxe8I';
 const SHARED_BOOK_KEY = 'coco-chang8292-family-v1';
+const HOME_TAB_KEY = 'pop_english_voca_home_tab_v1';
 
 const UNIT_EMOJIS = ['🍎', '🐶', '🏫', '🌟', '🚀', '🎨', '⚽', '🎵', '🌈', '🍔', '🧸', '📘'];
 const UNIT_COLORS = ['coral', 'mint', 'sky', 'lavender', 'sunshine'];
@@ -32,6 +33,7 @@ const state = {
   },
   currentView: 'home', // 'home' | 'unit' | 'quiz'
   activeUnitId: null,
+  homeUnitId: null,
   unitFilter: 'all', // 'all' | 'wrong' | 'mastered'
   hideMeaning: false,
   hideWord: false,
@@ -373,6 +375,7 @@ function renderHomeView() {
 
   const listEl = $('unit-list');
   if (state.units.length === 0) {
+    listEl.classList.remove('bookmark-layout');
     listEl.innerHTML = `
       <div class="empty-state-box">
         <div style="font-size:2.2rem">📚</div>
@@ -384,49 +387,130 @@ function renderHomeView() {
     return;
   }
 
-  listEl.innerHTML = state.units
-    .map((unit) => {
-      const uWords = state.words.filter((w) => w.unitId === unit.id);
-      const total = uWords.length;
-      const mastered = uWords.filter((w) => w.streak >= 2).length;
-      const confused = uWords.filter((w) => w.wrongCount > 0 && w.streak < 2).length;
-      const pct = total > 0 ? Math.round((mastered / total) * 100) : 0;
+  // 책갈피: 선택된 단원 한 개만 크게 보여주고, 오른쪽 탭으로 단원 전환
+  if (!state.units.some((u) => u.id === state.homeUnitId)) {
+    let saved = null;
+    try {
+      saved = localStorage.getItem(HOME_TAB_KEY);
+    } catch (_) {}
+    state.homeUnitId = state.units.some((u) => u.id === saved) ? saved : state.units[0].id;
+  }
 
+  const idx = state.units.findIndex((u) => u.id === state.homeUnitId);
+  const unit = state.units[idx];
+  const uWords = state.words.filter((w) => w.unitId === unit.id);
+  const total = uWords.length;
+  const mastered = uWords.filter((w) => w.streak >= 2).length;
+  const confused = uWords.filter((w) => w.wrongCount > 0 && w.streak < 2).length;
+  const pct = total > 0 ? Math.round((mastered / total) * 100) : 0;
+  const previewWords = uWords.slice(0, 8);
+  const uid_ = escapeHtml(unit.id);
+
+  const tabsHtml = state.units
+    .map((u, i) => {
+      const active = u.id === unit.id;
       return `
-        <article class="unit-card theme-${escapeHtml(unit.color || 'coral')}" data-unit-id="${escapeHtml(unit.id)}">
-          <div class="unit-card-top">
-            <div class="unit-title-group" data-action="open-unit" data-unit-id="${escapeHtml(unit.id)}">
-              <div class="unit-emoji-box">${escapeHtml(unit.emoji || '📘')}</div>
-              <div style="min-width:0">
-                <h3 class="unit-name">${escapeHtml(unit.name)}</h3>
-                <p class="unit-stats-line">
-                  <span>단어 ${total}개</span>
-                  <span>⭐ 외움 ${mastered}</span>
-                  ${confused > 0 ? `<span style="color:#D9385A">🔥 복습 ${confused}</span>` : ''}
-                </p>
-              </div>
-            </div>
-            <button class="unit-edit-btn" type="button" data-action="edit-unit" data-unit-id="${escapeHtml(unit.id)}" title="단원 수정">
-              ✏️
-            </button>
-          </div>
-
-          <div class="unit-progress-track" aria-label="암기 달성률 ${pct}%">
-            <div class="unit-progress-fill" style="width:${pct}%"></div>
-          </div>
-
-          <div class="unit-card-actions">
-            <button class="btn-3d btn-light unit-btn-words" type="button" data-action="open-unit" data-unit-id="${escapeHtml(unit.id)}">
-              📖 단어 보기
-            </button>
-            <button class="btn-3d btn-primary unit-btn-quiz" type="button" data-action="start-quiz" data-unit-id="${escapeHtml(unit.id)}">
-              🎮 숏퀴즈 시작!
-            </button>
-          </div>
-        </article>
+        <button type="button" class="bm-tab tab-${escapeHtml(u.color || 'coral')} ${active ? 'active' : ''}"
+          data-action="select-tab" data-unit-id="${escapeHtml(u.id)}" title="${escapeHtml(u.name)}" aria-label="${escapeHtml(u.name)}">
+          <span class="bm-tab-num">${escapeHtml(unitTabNumber(u, i))}</span>
+          <span class="bm-tab-emoji">${escapeHtml(u.emoji || '📘')}</span>
+        </button>
       `;
     })
     .join('');
+
+  const previewHtml =
+    previewWords.length > 0
+      ? `<div class="bm-word-grid">${previewWords
+          .map(
+            (w) => `
+              <button type="button" class="bm-word-chip" data-action="speak" data-word="${escapeHtml(w.word)}">
+                <span class="bm-word-en">${escapeHtml(w.word)}</span>
+                <span class="bm-word-ko">${escapeHtml(w.meaning)}</span>
+              </button>`
+          )
+          .join('')}</div>
+        ${
+          total > previewWords.length
+            ? `<button type="button" class="bm-more" data-action="open-unit" data-unit-id="${uid_}">외 ${
+                total - previewWords.length
+              }개 더 있어요 → 단어 보기</button>`
+            : ''
+        }`
+      : `<div class="bm-empty">
+          <p>아직 단어가 없어요! ✨</p>
+          <button type="button" class="btn-3d btn-mint" data-action="add-word" data-unit-id="${uid_}">➕ 첫 단어 추가</button>
+        </div>`;
+
+  listEl.classList.add('bookmark-layout');
+  listEl.innerHTML = `
+    <article class="unit-card bm-page theme-${escapeHtml(unit.color || 'coral')}" data-unit-id="${uid_}">
+      <div class="unit-card-top">
+        <div class="unit-title-group" data-action="open-unit" data-unit-id="${uid_}">
+          <div class="unit-emoji-box">${escapeHtml(unit.emoji || '📘')}</div>
+          <div style="min-width:0">
+            <h3 class="unit-name">${escapeHtml(unit.name)}</h3>
+            <p class="unit-stats-line">
+              <span>단어 ${total}개</span>
+              <span>⭐ 외움 ${mastered}</span>
+              ${confused > 0 ? `<span style="color:#D9385A">🔥 복습 ${confused}</span>` : ''}
+            </p>
+          </div>
+        </div>
+        <button class="unit-edit-btn" type="button" data-action="edit-unit" data-unit-id="${uid_}" title="단원 수정">✏️</button>
+      </div>
+
+      <div class="unit-progress-track" aria-label="암기 달성률 ${pct}%">
+        <div class="unit-progress-fill" style="width:${pct}%"></div>
+      </div>
+
+      <div class="unit-card-actions">
+        <button class="btn-3d btn-light unit-btn-words" type="button" data-action="open-unit" data-unit-id="${uid_}">📖 단어 보기</button>
+        <button class="btn-3d btn-primary unit-btn-quiz" type="button" data-action="start-quiz" data-unit-id="${uid_}">🎮 숏퀴즈 시작!</button>
+      </div>
+
+      <div class="bm-preview">
+        <div class="bm-preview-title">📝 이 단원 단어 <small>(누르면 발음)</small></div>
+        ${previewHtml}
+      </div>
+
+      <div class="bm-pager">
+        <button type="button" class="bm-pager-btn" data-action="prev-tab" ${idx === 0 ? 'disabled' : ''} aria-label="이전 단원">◀</button>
+        <span>${idx + 1} / ${state.units.length}</span>
+        <button type="button" class="bm-pager-btn" data-action="next-tab" ${
+          idx === state.units.length - 1 ? 'disabled' : ''
+        } aria-label="다음 단원">▶</button>
+      </div>
+    </article>
+    <nav class="bm-tabs" aria-label="단원 책갈피">
+      ${tabsHtml}
+      <button type="button" class="bm-tab bm-tab-add" data-action="new-unit" title="새 단원 만들기" aria-label="새 단원 만들기">＋</button>
+    </nav>
+  `;
+}
+
+function unitTabNumber(unit, index) {
+  const m = String(unit.name || '').match(/^\s*(\d+)/);
+  return m ? m[1] : String(index + 1);
+}
+
+function selectHomeTab(unitId, direction = 0) {
+  if (!unitId || unitId === state.homeUnitId) return;
+  state.homeUnitId = unitId;
+  state.activeUnitId = unitId;
+  try {
+    localStorage.setItem(HOME_TAB_KEY, unitId);
+  } catch (_) {}
+  renderHomeView();
+  const page = document.querySelector('.bm-page');
+  if (page) page.classList.add(direction < 0 ? 'flip-prev' : 'flip-next');
+  playSoundEffect('pop', state.settings.sfxEnabled);
+}
+
+function stepHomeTab(delta) {
+  const idx = state.units.findIndex((u) => u.id === state.homeUnitId);
+  const next = state.units[idx + delta];
+  if (next) selectHomeTab(next.id, delta);
 }
 
 // 2. 단원별 단어 분리 보기 렌더링
@@ -819,6 +903,10 @@ function handleSaveUnit() {
       createdAt: Date.now()
     };
     state.units.push(newUnit);
+    state.homeUnitId = newUnit.id;
+    try {
+      localStorage.setItem(HOME_TAB_KEY, newUnit.id);
+    } catch (_) {}
     saveState();
     showToast(`'${name}' 단원이 만들어졌어요! 🎉`);
 
@@ -1461,7 +1549,7 @@ function bindEvents() {
   });
 
   // 홈 화면 버튼
-  $('btn-quick-add-word').addEventListener('click', () => openWordModal(null, null));
+  $('btn-quick-add-word').addEventListener('click', () => openWordModal(null, state.homeUnitId));
   $('btn-all-quiz').addEventListener('click', () => startShortQuiz('all', false));
   $('btn-new-unit').addEventListener('click', () => openUnitModal(null));
 
@@ -1478,8 +1566,51 @@ function bindEvents() {
       openUnitModal(unitId);
     } else if (action === 'start-quiz') {
       startShortQuiz(unitId, false);
+    } else if (action === 'select-tab') {
+      const from = state.units.findIndex((u) => u.id === state.homeUnitId);
+      const to = state.units.findIndex((u) => u.id === unitId);
+      selectHomeTab(unitId, to - from);
+    } else if (action === 'prev-tab') {
+      stepHomeTab(-1);
+    } else if (action === 'next-tab') {
+      stepHomeTab(1);
+    } else if (action === 'new-unit') {
+      openUnitModal(null);
+    } else if (action === 'add-word') {
+      openWordModal(null, unitId);
+    } else if (action === 'speak') {
+      speakEnglishWord(target.dataset.word, { slow: state.settings.slowTts });
     }
   });
+
+  // 책장 넘기듯 좌우 스와이프로 단원 전환
+  let swipeX = null;
+  let swipeY = null;
+  $('unit-list').addEventListener(
+    'touchstart',
+    (e) => {
+      if (e.target.closest('.bm-tabs')) {
+        swipeX = null;
+        return;
+      }
+      swipeX = e.touches[0].clientX;
+      swipeY = e.touches[0].clientY;
+    },
+    { passive: true }
+  );
+  $('unit-list').addEventListener(
+    'touchend',
+    (e) => {
+      if (swipeX === null) return;
+      const dx = e.changedTouches[0].clientX - swipeX;
+      const dy = e.changedTouches[0].clientY - swipeY;
+      swipeX = null;
+      if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+        stepHomeTab(dx < 0 ? 1 : -1);
+      }
+    },
+    { passive: true }
+  );
 
   // 단원 상세 화면 이벤트
   $('unit-filter-tabs').addEventListener('click', (e) => {
