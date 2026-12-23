@@ -96,13 +96,20 @@ button, input, select {
   padding: 4px 2px;
 }
 
+/* 서브 화면(뒤로가기 버튼 표시 중)에서는 상단 로고를 숨겨 좁은 스마트폰에서도 한 줄 유지 */
+.top-bar:has(#btn-nav-back:not(.hidden)) .brand-title {
+  display: none;
+}
+
 .brand-title {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   font-family: var(--font-display);
-  font-size: 1.3rem;
+  font-size: 1.18rem;
   color: var(--ink-dark);
+  min-width: 0;
+  white-space: nowrap;
 }
 
 .brand-badge {

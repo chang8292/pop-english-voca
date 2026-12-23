@@ -3,16 +3,20 @@ import {
   INITIAL_WORDS,
   getPrefixSuggestions,
   lookupWordMeanings
-} from './dictionary.js?v=2';
-import { renderMascotSVG, getMascotDialogue } from './mascot.js?v=2';
+} from './dictionary.js?v=3';
+import { renderMascotSVG, getMascotDialogue } from './mascot.js?v=3';
 import {
   fireworks,
   unlockAudioOnGesture,
   speakEnglishWord,
   playSoundEffect
-} from './effects.js?v=2';
+} from './effects.js?v=3';
 
 const STORAGE_KEY = 'pop_english_voca_v1';
+const CLOUD_LINKED_KEY = 'pop_english_voca_cloud_linked_v1';
+const SUPABASE_REST_URL = 'https://okkzybrluxbkygifjjuv.supabase.co/rest/v1/vocab_books';
+const SUPABASE_PUB_KEY = 'sb_publishable_PyyAASBiPrg8nqu32G_sKA_tacjxe8I';
+const SHARED_BOOK_KEY = 'coco-chang8292-family-v1';
 
 const UNIT_EMOJIS = ['🍎', '🐶', '🏫', '🌟', '🚀', '🎨', '⚽', '🎵', '🌈', '🍔', '🧸', '📘'];
 const UNIT_COLORS = ['coral', 'mint', 'sky', 'lavender', 'sunshine'];
@@ -109,81 +113,7 @@ function loadState() {
   saveState();
 }
 
-const isAppsScriptEnv = () =>
-  Boolean(window.google && window.google.script && window.google.script.run);
-
-let driveSaveTimer = null;
-
-function setDriveBadge(status, label) {
-  const pill = $('btn-drive-sync');
-  if (!pill) return;
-  pill.classList.remove('hidden', 'saving', 'saved');
-  if (status) pill.classList.add(status);
-  pill.textContent = label;
-}
-
-function syncFromGoogleDrive(showFeedback = false) {
-  if (!isAppsScriptEnv()) return;
-  setDriveBadge('saving', '☁️ 불러오는 중...');
-  window.google.script.run
-    .withSuccessHandler((rawJson) => {
-      if (rawJson) {
-        try {
-          const parsed = JSON.parse(rawJson);
-          if (Array.isArray(parsed.units) && parsed.units.length > 0) {
-            state.units = parsed.units;
-          }
-          if (Array.isArray(parsed.words)) {
-            state.words = parsed.words;
-          }
-          if (parsed.settings) {
-            state.settings = { ...state.settings, ...parsed.settings };
-          }
-          localStorage.setItem(
-            STORAGE_KEY,
-            JSON.stringify({
-              units: state.units,
-              words: state.words,
-              settings: state.settings
-            })
-          );
-          syncSettingsUI();
-          if (state.currentView === 'home') renderHomeView();
-          else if (state.currentView === 'unit') renderUnitView();
-          setDriveBadge('saved', '☁️ 드라이브 연동됨 ✓');
-          if (showFeedback) showToast('구글 드라이브에서 최신 단어장을 불러왔어요! ☁️');
-          return;
-        } catch (_) {}
-      }
-      // 드라이브에 아직 저장 파일이 없으면 현재 초기 데이터를 드라이브에 첫 생성
-      pushToGoogleDriveImmediate();
-    })
-    .withFailureHandler(() => {
-      setDriveBadge('', '☁️ 오프라인 저장');
-    })
-    .loadVocabData();
-}
-
-function pushToGoogleDriveImmediate() {
-  if (!isAppsScriptEnv()) return;
-  setDriveBadge('saving', '☁️ 저장 중...');
-  const payloadStr = JSON.stringify({
-    units: state.units,
-    words: state.words,
-    settings: state.settings,
-    updatedAt: new Date().toISOString()
-  });
-  window.google.script.run
-    .withSuccessHandler(() => {
-      setDriveBadge('saved', '☁️ 드라이브 저장됨 ✓');
-    })
-    .withFailureHandler(() => {
-      setDriveBadge('', '☁️ 재시도 필요');
-    })
-    .saveVocabData(payloadStr);
-}
-
-function saveState() {
+function writeLocalCache() {
   try {
     localStorage.setItem(
       STORAGE_KEY,
@@ -194,14 +124,188 @@ function saveState() {
       })
     );
   } catch (_) {}
+}
 
-  if (isAppsScriptEnv()) {
-    setDriveBadge('saving', '☁️ 저장 중...');
-    clearTimeout(driveSaveTimer);
-    driveSaveTimer = setTimeout(() => {
-      pushToGoogleDriveImmediate();
-    }, 550);
+// 기본 초기 샘플에서 사용자가 추가/수정한 내역이 있는지 판별
+function hasCustomLocalData() {
+  const initWordIds = new Set(INITIAL_WORDS.map((w) => w.id));
+  const initUnitIds = new Set(INITIAL_UNITS.map((u) => u.id));
+  if (state.units.length !== INITIAL_UNITS.length) return true;
+  if (state.words.length !== INITIAL_WORDS.length) return true;
+  if (state.units.some((u) => !initUnitIds.has(u.id))) return true;
+  if (
+    state.words.some(
+      (w) => !initWordIds.has(w.id) || (w.correctCount || 0) > 0 || (w.wrongCount || 0) > 0
+    )
+  ) {
+    return true;
   }
+  return false;
+}
+
+// 기존 기기에만 저장돼 있던 단어를 클라우드 데이터와 안전하게 병합 (최초 1회)
+function mergeLocalIntoCloudData(cloudUnits, cloudWords) {
+  const mergedUnits = structuredClone(cloudUnits);
+  const mergedWords = structuredClone(cloudWords);
+  const unitIdMap = new Map();
+
+  for (const lu of state.units) {
+    const matchById = mergedUnits.find((cu) => cu.id === lu.id);
+    const matchByName = mergedUnits.find((cu) => cu.name.trim() === lu.name.trim());
+    if (matchById) {
+      unitIdMap.set(lu.id, matchById.id);
+    } else if (matchByName) {
+      unitIdMap.set(lu.id, matchByName.id);
+    } else {
+      mergedUnits.push(structuredClone(lu));
+      unitIdMap.set(lu.id, lu.id);
+    }
+  }
+
+  for (const lw of state.words) {
+    const mappedUnitId = unitIdMap.get(lw.unitId) || lw.unitId;
+    const exists = mergedWords.find(
+      (cw) =>
+        cw.unitId === mappedUnitId &&
+        cw.word.trim().toLowerCase() === lw.word.trim().toLowerCase()
+    );
+    if (!exists) {
+      mergedWords.push({ ...structuredClone(lw), unitId: mappedUnitId });
+    }
+  }
+
+  return { mergedUnits, mergedWords };
+}
+
+let cloudSaveTimer = null;
+let hasPendingCloudPush = false;
+
+function setCloudBadge(status, label) {
+  const pill = $('btn-drive-sync');
+  if (!pill) return;
+  pill.classList.remove('hidden', 'saving', 'saved');
+  if (status) pill.classList.add(status);
+  pill.textContent = label;
+}
+
+function supabaseHeaders(extra = {}) {
+  return {
+    apikey: SUPABASE_PUB_KEY,
+    Authorization: `Bearer ${SUPABASE_PUB_KEY}`,
+    'x-book-key': SHARED_BOOK_KEY,
+    ...extra
+  };
+}
+
+async function syncFromCloud(showFeedback = false) {
+  if (hasPendingCloudPush) {
+    await pushToCloudImmediate();
+    return;
+  }
+
+  setCloudBadge('saving', '☁️ 동기화 중...');
+  try {
+    const res = await fetch(
+      `${SUPABASE_REST_URL}?select=units,words,settings,updated_at&limit=1`,
+      {
+        method: 'GET',
+        headers: supabaseHeaders(),
+        cache: 'no-store'
+      }
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const rows = await res.json();
+    const alreadyLinked = localStorage.getItem(CLOUD_LINKED_KEY) === '1';
+
+    if (Array.isArray(rows) && rows.length > 0) {
+      const remote = rows[0];
+      const remoteUnits = Array.isArray(remote.units) && remote.units.length > 0 ? remote.units : structuredClone(INITIAL_UNITS);
+      const remoteWords = Array.isArray(remote.words) ? remote.words : [];
+
+      // 클라우드 연결 이전 기기에 추가해 둔 단어가 있다면 유실 없이 병합 후 업로드!
+      if (!alreadyLinked && hasCustomLocalData()) {
+        const { mergedUnits, mergedWords } = mergeLocalIntoCloudData(remoteUnits, remoteWords);
+        state.units = mergedUnits;
+        state.words = mergedWords;
+        if (remote.settings) {
+          state.settings = { ...state.settings, ...remote.settings };
+        }
+        localStorage.setItem(CLOUD_LINKED_KEY, '1');
+        writeLocalCache();
+        syncSettingsUI();
+        if (state.currentView === 'home') renderHomeView();
+        else if (state.currentView === 'unit') renderUnitView();
+        await pushToCloudImmediate();
+        if (showFeedback) showToast('이 기기의 단어까지 합쳐서 클라우드에 저장했어요! ☁️');
+        return;
+      }
+
+      state.units = remoteUnits;
+      state.words = remoteWords;
+      if (remote.settings) {
+        state.settings = { ...state.settings, ...remote.settings };
+      }
+      localStorage.setItem(CLOUD_LINKED_KEY, '1');
+      writeLocalCache();
+      syncSettingsUI();
+      if (state.currentView === 'home') renderHomeView();
+      else if (state.currentView === 'unit') renderUnitView();
+      setCloudBadge('saved', '☁️ 연동됨 ✓');
+      if (showFeedback) showToast('최신 단어장을 불러왔어요! ☁️');
+    } else {
+      // 클라우드가 아직 비어 있는 경우: 이 기기에 추가한 단어가 있으면 즉시 첫 업로드!
+      localStorage.setItem(CLOUD_LINKED_KEY, '1');
+      if (hasCustomLocalData()) {
+        await pushToCloudImmediate();
+      } else {
+        setCloudBadge('saved', '☁️ 연동됨 ✓');
+      }
+    }
+  } catch (_) {
+    setCloudBadge('', '☁️ 오프라인 (기기저장)');
+  }
+}
+
+async function pushToCloudImmediate({ keepalive = false } = {}) {
+  clearTimeout(cloudSaveTimer);
+  hasPendingCloudPush = false;
+  setCloudBadge('saving', '☁️ 저장 중...');
+
+  const body = JSON.stringify({
+    book_key: SHARED_BOOK_KEY,
+    units: state.units,
+    words: state.words,
+    settings: state.settings,
+    updated_at: new Date().toISOString()
+  });
+
+  try {
+    const res = await fetch(`${SUPABASE_REST_URL}?on_conflict=book_key`, {
+      method: 'POST',
+      headers: supabaseHeaders({
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates,return=minimal'
+      }),
+      body,
+      keepalive
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    localStorage.setItem(CLOUD_LINKED_KEY, '1');
+    setCloudBadge('saved', '☁️ 저장됨 ✓');
+  } catch (_) {
+    hasPendingCloudPush = true;
+    setCloudBadge('', '☁️ 재연결 대기');
+  }
+}
+
+function saveState() {
+  writeLocalCache();
+  hasPendingCloudPush = true;
+  setCloudBadge('saving', '☁️ 저장 중...');
+  clearTimeout(cloudSaveTimer);
+  cloudSaveTimer = setTimeout(() => {
+    pushToCloudImmediate();
+  }, 350);
 }
 
 // 토스트 메시지
@@ -1314,7 +1418,30 @@ function bindEvents() {
   });
 
   $('btn-drive-sync')?.addEventListener('click', () => {
-    syncFromGoogleDrive(true);
+    syncFromCloud(true);
+  });
+
+  // 앱 화면으로 다시 돌아오거나 창을 닫을 때 실시간 동기화 보장
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden' && hasPendingCloudPush) {
+      pushToCloudImmediate({ keepalive: true });
+    } else if (
+      document.visibilityState === 'visible' &&
+      state.currentView !== 'quiz'
+    ) {
+      syncFromCloud(false);
+    }
+  });
+
+  window.addEventListener('pagehide', () => {
+    if (hasPendingCloudPush) {
+      pushToCloudImmediate({ keepalive: true });
+    }
+  });
+
+  window.addEventListener('online', () => {
+    if (hasPendingCloudPush) pushToCloudImmediate();
+    else syncFromCloud(false);
   });
 
   $('btn-sfx-toggle').addEventListener('click', () => {
@@ -1612,10 +1739,9 @@ function initApp() {
   syncSettingsUI();
   bindEvents();
   switchView('home');
+  syncFromCloud(false);
 
-  if (isAppsScriptEnv()) {
-    syncFromGoogleDrive(false);
-  } else if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   }
 }
