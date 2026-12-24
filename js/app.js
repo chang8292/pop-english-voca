@@ -3,14 +3,14 @@ import {
   INITIAL_WORDS,
   getPrefixSuggestions,
   lookupWordMeanings
-} from './dictionary.js?v=5';
-import { renderMascotSVG, getMascotDialogue } from './mascot.js?v=5';
+} from './dictionary.js?v=6';
+import { renderMascotSVG, getMascotDialogue } from './mascot.js?v=6';
 import {
   fireworks,
   unlockAudioOnGesture,
   speakEnglishWord,
   playSoundEffect
-} from './effects.js?v=5';
+} from './effects.js?v=6';
 
 const STORAGE_KEY = 'pop_english_voca_v1';
 const CLOUD_LINKED_KEY = 'pop_english_voca_cloud_linked_v1';
@@ -93,7 +93,7 @@ function loadState() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed.units) && parsed.units.length > 0) {
+      if (Array.isArray(parsed.units)) {
         state.units = parsed.units;
       } else {
         state.units = structuredClone(INITIAL_UNITS);
@@ -221,7 +221,7 @@ async function syncFromCloud(showFeedback = false) {
 
     if (Array.isArray(rows) && rows.length > 0) {
       const remote = rows[0];
-      const remoteUnits = Array.isArray(remote.units) && remote.units.length > 0 ? remote.units : structuredClone(INITIAL_UNITS);
+      const remoteUnits = Array.isArray(remote.units) ? remote.units : [];
       const remoteWords = Array.isArray(remote.words) ? remote.words : [];
 
       // 클라우드 연결 이전 기기에 추가해 둔 단어가 있다면 유실 없이 병합 후 업로드!
