@@ -1895,3 +1895,120 @@ body.dragging-unit {
   padding-left: 16px;
   padding-right: 16px;
 }
+
+/* ===== 숏퀴즈 전용 알파벳 소문자 자판 ===== */
+.quiz-input-custom {
+  text-align: center;
+  letter-spacing: 0.06em;
+  background: #FFFDF8;
+  caret-color: transparent;
+  padding: 10px 12px;
+  font-size: 1.35rem;
+}
+
+.quiz-keyboard {
+  margin-top: 10px;
+  padding: 9px 6px 8px;
+  background: #FFF3E5;
+  border: 2px solid #FFE0C2;
+  border-radius: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+
+.kb-row {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+}
+
+.kb-row-mid {
+  padding: 0 12px;
+}
+
+.kb-key {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  border: 1.5px solid #EBD5C1;
+  border-radius: 11px;
+  background: #FFFFFF;
+  color: var(--ink-dark);
+  font-family: var(--font-en);
+  font-weight: 900;
+  font-size: 1.22rem;
+  text-transform: lowercase;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  box-shadow: 0 3px 0 #E4CBB4;
+  transition: transform 0.06s ease, background 0.06s ease, box-shadow 0.06s ease;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.kb-key:active,
+.kb-key.pressed {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 #E4CBB4;
+  background: #FFE9D6;
+}
+
+.kb-key-back {
+  flex: 1.55;
+  background: #FFE8ED;
+  border-color: #FFC4D1;
+  color: #C92A4C;
+  box-shadow: 0 3px 0 #F4B4C3;
+  font-size: 1.15rem;
+}
+
+.kb-row-bottom {
+  gap: 6px;
+  margin-top: 1px;
+}
+
+.kb-key-clear {
+  flex: 1;
+  font-family: var(--font-kr);
+  font-size: 0.86rem;
+  font-weight: 800;
+  background: #FFF8F0;
+  color: var(--ink-soft);
+}
+
+.kb-key-space {
+  flex: 2;
+  font-family: var(--font-kr);
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--ink-soft);
+}
+
+.kb-key-enter {
+  flex: 1.9;
+  font-family: var(--font-display);
+  font-size: 1.02rem;
+  background: var(--green);
+  border-color: var(--green);
+  color: #FFFFFF;
+  box-shadow: 0 3px 0 var(--green-shadow);
+}
+
+.kb-key-enter:active,
+.kb-key-enter.pressed {
+  background: #28B070;
+  box-shadow: 0 1px 0 var(--green-shadow);
+}
+
+@media (max-width: 375px) {
+  .kb-key { height: 42px; font-size: 1.12rem; border-radius: 9px; }
+  .kb-row { gap: 3px; }
+  .kb-row-mid { padding: 0 8px; }
+}

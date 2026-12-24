@@ -3,14 +3,14 @@ import {
   INITIAL_WORDS,
   getPrefixSuggestions,
   lookupWordMeanings
-} from './dictionary.js?v=6';
-import { renderMascotSVG, getMascotDialogue } from './mascot.js?v=6';
+} from './dictionary.js?v=7';
+import { renderMascotSVG, getMascotDialogue } from './mascot.js?v=7';
 import {
   fireworks,
   unlockAudioOnGesture,
   speakEnglishWord,
   playSoundEffect
-} from './effects.js?v=6';
+} from './effects.js?v=7';
 
 const STORAGE_KEY = 'pop_english_voca_v1';
 const CLOUD_LINKED_KEY = 'pop_english_voca_cloud_linked_v1';
@@ -1299,8 +1299,9 @@ function renderCurrentQuizQuestion(isFirstOfRound = false) {
   renderLetterSlots(item.wordObj.word, '', false);
   $('btn-quiz-hint').textContent = '💡 첫 글자 힌트';
 
-  // 입력 폼 활성화 & 피드백 숨김
+  // 입력 표시칸 & 전용 소문자 자판 활성화, 피드백 숨김
   $('quiz-answer-form').classList.remove('hidden');
+  $('quiz-keyboard')?.classList.remove('hidden');
   $('quiz-feedback-box').classList.add('hidden');
   const input = $('quiz-input');
   input.value = '';
@@ -1322,8 +1323,6 @@ function renderCurrentQuizQuestion(isFirstOfRound = false) {
       })
     );
   }
-
-  setTimeout(() => input.focus(), 50);
 }
 
 function submitQuizAnswer() {
@@ -1345,6 +1344,7 @@ function submitQuizAnswer() {
   q.feedbackEnteredAt = Date.now();
   $('quiz-input').disabled = true;
   $('quiz-answer-form').classList.add('hidden');
+  $('quiz-keyboard')?.classList.add('hidden');
 
   const cardRect = $('quiz-play-box').getBoundingClientRect();
   const fxX = cardRect.left + cardRect.width * 0.5;
@@ -2011,14 +2011,43 @@ function bindEvents() {
   $('btn-save-unit').addEventListener('click', handleSaveUnit);
   $('btn-delete-unit').addEventListener('click', handleDeleteUnit);
 
-  // 반복 숏퀴즈 이벤트
-  $('quiz-input').addEventListener('input', (e) => {
+  // 반복 숏퀴즈 전용 소문자 자판 입력 헬퍼
+  const setQuizTypedValue = (nextVal) => {
     const item = state.quiz.deck[state.quiz.index];
-    if (!item) return;
-    renderLetterSlots(item.wordObj.word, e.target.value, state.quiz.hintUsed);
-    if (e.target.value.length === 1) {
+    if (!item || state.quiz.phase !== 'answering') return;
+    const clean = String(nextVal || '').toLowerCase().slice(0, 40);
+    $('quiz-input').value = clean;
+    renderLetterSlots(item.wordObj.word, clean, state.quiz.hintUsed);
+    if (clean.length === 1) {
       setMascot('thinking', getMascotDialogue('quiz_typing'));
     }
+  };
+
+  const handleQuizKeyPress = (key) => {
+    if (state.currentView !== 'quiz' || state.quiz.phase !== 'answering') return;
+    const cur = $('quiz-input').value || '';
+    if (key === 'backspace') {
+      if (cur.length > 0) setQuizTypedValue(cur.slice(0, -1));
+    } else if (key === 'clear') {
+      if (cur.length > 0) setQuizTypedValue('');
+    } else if (key === 'space') {
+      if (cur.length > 0 && !cur.endsWith(' ')) setQuizTypedValue(`${cur} `);
+    } else if (key === 'enter') {
+      submitQuizAnswer();
+    } else if (/^[a-z'-]$/.test(key)) {
+      setQuizTypedValue(cur + key);
+    }
+  };
+
+  // 전용 자판 터치/클릭 (0ms 즉각 반응 & 스마트폰 기본 자판 차단)
+  $('quiz-keyboard')?.addEventListener('pointerdown', (e) => {
+    const btn = e.target.closest('.kb-key');
+    if (!btn) return;
+    e.preventDefault();
+    unlockAudioOnGesture();
+    btn.classList.add('pressed');
+    setTimeout(() => btn.classList.remove('pressed'), 110);
+    handleQuizKeyPress(btn.dataset.key);
   });
 
   $('btn-quiz-hint').addEventListener('click', () => {
@@ -2028,7 +2057,6 @@ function bindEvents() {
     const firstChar = item.wordObj.word[0];
     $('btn-quiz-hint').textContent = `💡 첫 글자: '${firstChar}' (${item.wordObj.word.length}글자)`;
     renderLetterSlots(item.wordObj.word, $('quiz-input').value, true);
-    $('quiz-input').focus();
   });
 
   $('quiz-answer-form').addEventListener('submit', (e) => {
@@ -2050,12 +2078,39 @@ function bindEvents() {
     advanceQuizQuestion();
   });
 
-  // 피드백 상태에서 엔터 키로 즉시 다음 문제 이동 지원 (중복 입력 방지 350ms 보호)
+  // PC 물리 키보드 입력 지원 (숏퀴즈 풀이 중 a~z/백스페이스/엔터 + 피드백 중 엔터)
   document.addEventListener('keydown', (e) => {
+    if (state.currentView !== 'quiz') return;
+    // 모달이 열려 있으면 무시
+    if (
+      !$('modal-word').classList.contains('hidden') ||
+      !$('modal-unit').classList.contains('hidden') ||
+      !$('modal-settings').classList.contains('hidden')
+    ) {
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+    if (state.quiz.phase === 'answering') {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        submitQuizAnswer();
+      } else if (e.key === 'Backspace') {
+        e.preventDefault();
+        handleQuizKeyPress('backspace');
+      } else if (e.key === ' ') {
+        e.preventDefault();
+        handleQuizKeyPress('space');
+      } else if (/^[a-zA-Z'-]$/.test(e.key)) {
+        e.preventDefault();
+        handleQuizKeyPress(e.key.toLowerCase());
+      }
+      return;
+    }
+
     if (
       e.key === 'Enter' &&
       !e.repeat &&
-      state.currentView === 'quiz' &&
       state.quiz.phase === 'feedback' &&
       Date.now() - (state.quiz.feedbackEnteredAt || 0) > 350
     ) {
