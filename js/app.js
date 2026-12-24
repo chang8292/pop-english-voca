@@ -3,14 +3,14 @@ import {
   INITIAL_WORDS,
   getPrefixSuggestions,
   lookupWordMeanings
-} from './dictionary.js?v=7';
-import { renderMascotSVG, getMascotDialogue } from './mascot.js?v=7';
+} from './dictionary.js?v=8';
+import { renderMascotSVG, getMascotDialogue } from './mascot.js?v=8';
 import {
   fireworks,
   unlockAudioOnGesture,
   speakEnglishWord,
   playSoundEffect
-} from './effects.js?v=7';
+} from './effects.js?v=8';
 
 const STORAGE_KEY = 'pop_english_voca_v1';
 const CLOUD_LINKED_KEY = 'pop_english_voca_cloud_linked_v1';
@@ -112,7 +112,8 @@ function loadState() {
 
   state.units = structuredClone(INITIAL_UNITS);
   state.words = structuredClone(INITIAL_WORDS);
-  saveState();
+  // 중요: 새 브라우저 초기 로드 시 절대로 saveState()로 클라우드를 덮어쓰지 않음!
+  writeLocalCache();
 }
 
 function writeLocalCache() {
@@ -128,21 +129,26 @@ function writeLocalCache() {
   } catch (_) {}
 }
 
-// 기본 초기 샘플에서 사용자가 추가/수정한 내역이 있는지 판별
-function hasCustomLocalData() {
+// 주어진 units/words가 손대지 않은 기본 샘플(3단원 18단어) 그대로인지 판별
+function isStarterDataOnly(units, words) {
+  if (!Array.isArray(units) || !Array.isArray(words)) return true;
+  if (units.length !== INITIAL_UNITS.length || words.length !== INITIAL_WORDS.length) return false;
   const initWordIds = new Set(INITIAL_WORDS.map((w) => w.id));
   const initUnitIds = new Set(INITIAL_UNITS.map((u) => u.id));
-  if (state.units.length !== INITIAL_UNITS.length) return true;
-  if (state.words.length !== INITIAL_WORDS.length) return true;
-  if (state.units.some((u) => !initUnitIds.has(u.id))) return true;
+  if (units.some((u) => !initUnitIds.has(u.id))) return false;
   if (
-    state.words.some(
+    words.some(
       (w) => !initWordIds.has(w.id) || (w.correctCount || 0) > 0 || (w.wrongCount || 0) > 0
     )
   ) {
-    return true;
+    return false;
   }
-  return false;
+  return true;
+}
+
+// 기본 초기 샘플에서 사용자가 추가/수정한 내역이 있는지 판별
+function hasCustomLocalData() {
+  return !isStarterDataOnly(state.units, state.words);
 }
 
 // 기존 기기에만 저장돼 있던 단어를 클라우드 데이터와 안전하게 병합 (최초 1회)
@@ -223,6 +229,14 @@ async function syncFromCloud(showFeedback = false) {
       const remote = rows[0];
       const remoteUnits = Array.isArray(remote.units) ? remote.units : [];
       const remoteWords = Array.isArray(remote.words) ? remote.words : [];
+
+      // 안전 복구: 클라우드가 기본 샘플로 초기화된 상태인데 이 기기에 실제 단어장이 남아 있으면 자동 복구 업로드!
+      if (isStarterDataOnly(remoteUnits, remoteWords) && hasCustomLocalData() && state.units.length > 0) {
+        localStorage.setItem(CLOUD_LINKED_KEY, '1');
+        await pushToCloudImmediate();
+        showToast('이 기기에 남아 있던 단어장을 클라우드로 자동 복구했어요! ☁️✨');
+        return;
+      }
 
       // 클라우드 연결 이전 기기에 추가해 둔 단어가 있다면 유실 없이 병합 후 업로드!
       if (!alreadyLinked && hasCustomLocalData()) {
